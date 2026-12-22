@@ -151,7 +151,6 @@ textarea{width:100%;min-height:60px}
             <div class="row"><label for="sRepeat" data-i="set_repeat"></label>
               <select id="sRepeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></div>
             <div class="row"><label for="sSrc" data-i="set_src"></label><select id="sSrc"><option value="quran" data-i="src_quran"></option><option value="every" data-i="src_every"></option></select></div>
-            <div class="row"><label for="sStrict" data-i="set_strict"></label><input type="checkbox" id="sStrict"></div>
             <div class="row"><label for="sMut" data-i="set_mut"></label><input type="checkbox" id="sMut"></div>
             <div class="row"><label for="sRetry" data-i="set_retry"></label><input type="number" id="sRetry" min="1" max="5" step="1"></div>
             <div class="row"><label for="sQari" data-i="set_qari"></label><input type="number" id="sQari" min="1" max="999" step="1"></div>
@@ -199,14 +198,9 @@ function norm(w){
 }
 function norm2(w){return norm(String(w).replace(/\u0670/g,'\u0627'));}
 function wsim(t,w){
-  let best=0;
-  for(const v of [w.n,w.n2]){
-    if(!v)continue;
-    let x=sim(t,v);if(x>best)best=x;
-    /* when recited joined, the recogniser often leaves out the leading "al" */
-    if(v.length>4&&v.slice(0,2)==='\u0627\u0644'){x=sim(t,v.slice(2));if(x>best)best=x;}
-  }
-  return best;
+  let s=sim(t,w.n);
+  if(w.n2&&w.n2!==w.n){const s2=sim(t,w.n2);if(s2>s)s=s2;}
+  return s;
 }
 function sim(a,b){
   if(a===b)return 1;
@@ -222,7 +216,7 @@ function sim(a,b){
   }
   return 1-prev[n]/Math.max(m,n);
 }
-const LV={normal:{ok:0.65,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},high:{ok:0.9,wrong:0.55,skip:0.95}};
+const LV={normal:{ok:0.7,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},high:{ok:0.9,wrong:0.55,skip:0.95}};
 function makeTracker(words){
   return {words,ptr:0,status:words.map(()=>'pending'),events:[],hints:0};
 }
@@ -287,20 +281,6 @@ function feed(tr,token,level,opt){
   for(let k=1;k<=3&&p+k<W.length;k++){
     const s=wsim(t,W[p+k]);
     if(s>=L.skip&&(W[p+k].n.length>=3||s===1)){
-      /* short words (3 letters or fewer) are often dropped by the recogniser: accept them
-         silently unless the level is High */
-      if(level!=='high'){
-        let shortOnly=true;
-        for(let i=p;i<p+k;i++){if(W[i].n.length>3)shortOnly=false;}
-        if(shortOnly){
-          for(let i=p;i<=p+k;i++){
-            if(tr.status[i]==='pending')tr.status[i]='ok';
-            else if(tr.status[i]==='wrong'||tr.status[i]==='skipped')tr.status[i]='fixed';
-          }
-          tr.ptr=p+k+1;
-          return 'ok';
-        }
-      }
       /* the student jumped over word p: do not move on, ask for it again */
       if(tr.status[p]==='pending'){
         tr.status[p]='skipped';
@@ -329,16 +309,6 @@ function feed(tr,token,level,opt){
     }
   }
   if(s0>=L.wrong)return strike(tr,p,t,opt,null);
-  if(opt.strictNoise&&!opt.preview&&t.length>=3){
-    /* an unrelated word: ignore only echoes of nearby words and fragments of them */
-    let ignore=false;
-    for(let q=Math.max(0,p-3);q<=Math.min(W.length-1,p+3)&&!ignore;q++){
-      const w=W[q];
-      if(wsim(t,w)>=L.wrong)ignore=true;
-      for(const v of [w.n,w.n2]){if(v&&v.length>t.length&&v.indexOf(t)>=0)ignore=true;}
-    }
-    if(!ignore)return strike(tr,p,t,opt,null);
-  }
   return 'noise';
 }
 function giveHint(tr){
@@ -433,7 +403,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
- more:n=>`… ${n} آیات مزید`,set_strict:'غیر متعلقہ لفظ پر بھی روکیں',skip_warn:'لفظ چھوٹ گیا! صحیح لفظ سنیں',set_src:'آڈیو کا ذریعہ',src_quran:'Quran.com (اصل وقت)',src_every:'EveryAyah',set_mut:'ملتی جلتی آیت پر فوراً روکیں',set_retry:'ایک لفظ پر دوبارہ کوششیں',similar_warn:'ملتی جلتی آیت! صحیح لفظ سنیں',gaveups:'آگے بڑھائے گئے',muts:'ملتی جلتی آیت',pill_gaveup:'آگے بڑھایا',timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
+ more:n=>`… ${n} آیات مزید`,skip_warn:'لفظ چھوٹ گیا! صحیح لفظ سنیں',set_src:'آڈیو کا ذریعہ',src_quran:'Quran.com (اصل وقت)',src_every:'EveryAyah',set_mut:'ملتی جلتی آیت پر فوراً روکیں',set_retry:'ایک لفظ پر دوبارہ کوششیں',similar_warn:'ملتی جلتی آیت! صحیح لفظ سنیں',gaveups:'آگے بڑھائے گئے',muts:'ملتی جلتی آیت',pill_gaveup:'آگے بڑھایا',timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -462,7 +432,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
- more:n=>`… ${n} more ayat`,set_strict:'Also stop on unrelated words',skip_warn:'A word was missed! Listen to the correct word',set_src:'Audio source',src_quran:'Quran.com (real timing)',src_every:'EveryAyah',set_mut:'Stop at similar ayat',set_retry:'Retries per word',similar_warn:'Similar ayah! Listen to the correct word',gaveups:'Moved on',muts:'Similar-ayah slips',pill_gaveup:'moved on',timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
+ more:n=>`… ${n} more ayat`,skip_warn:'A word was missed! Listen to the correct word',set_src:'Audio source',src_quran:'Quran.com (real timing)',src_every:'EveryAyah',set_mut:'Stop at similar ayat',set_retry:'Retries per word',similar_warn:'Similar ayah! Listen to the correct word',gaveups:'Moved on',muts:'Similar-ayah slips',pill_gaveup:'moved on',timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -483,9 +453,8 @@ const LS='hifz.v1';
 function loadStore(){try{return JSON.parse(localStorage.getItem(LS))||{};}catch(e){return {};}}
 const store=loadStore();
 store.students=store.students||{};store.cur=store.cur||'';
-store.settings=Object.assign({strict:true,v:2,src:'quran',mut:true,retries:3,qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1.5,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
+store.settings=Object.assign({src:'quran',mut:true,retries:3,qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
 function save(){try{localStorage.setItem(LS,JSON.stringify(store));}catch(e){}}
-if(!store.settings.vApplied){store.settings.speed=1.5;store.settings.level='normal';store.settings.vApplied=true;save();}
 function me(){const n=store.cur||'Guest';return store.students[n]=store.students[n]||{sessions:[],weak:{}};}
 const $=id=>document.getElementById(id);
 const t=k=>T[store.settings.lang][k];
@@ -717,7 +686,7 @@ function startRec(){
     if(S.muted){S.finalCount=finals.length;return;}
     const lvl=store.settings.level;let lastRes='';
     S.batch=(S.batch||0)+1;
-    const opt={alt:store.settings.mut?altFor:null,batch:S.batch,strictNoise:!!store.settings.strict};
+    const opt={alt:store.settings.mut?altFor:null,batch:S.batch};
     finals.slice(S.finalCount).forEach(tok=>{const r=feed(S.tr,tok,lvl,opt);if(r!=='noise'&&r!=='done')lastRes=r;});
     S.finalCount=finals.length;
     const pv={words:S.tr.words,ptr:S.tr.ptr,status:S.tr.status.slice(),events:S.tr.events.slice(),hints:S.tr.hints};
@@ -726,8 +695,7 @@ function startRec(){
     view=pv;paint(pv);
     if(pv.ptr>S.lastPtr){S.lastPtr=pv.ptr;setChip('listen');armTimer();}
     if(S.tr.ptr>=S.tr.words.length){finishSession(true);return;}
-    if(store.settings.correct&&lastRes==='similar')speakCorrection(S.tr.ptr,'similar_warn');
-    else checkUnresolved();
+    if((lastRes==='wrong'||lastRes==='similar'||lastRes==='skipmiss')&&store.settings.correct)speakCorrection(S.tr.ptr,lastRes==='similar'?'similar_warn':lastRes==='skipmiss'?'skip_warn':'');
   };
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){setChip('err',t('mic_denied'));S.stopRestart=true;}
@@ -754,7 +722,6 @@ function armTimer(){
 }
 function finishSession(auto){
   if(!S||!S.on)return;
-  clearTimeout(S.grace);
   S.on=false;try{cau.pause();speechSynthesis.cancel();}catch(e){}clearTimeout(S.timer);drain(0);
   try{S.rec&&S.rec.stop();}catch(e){}
   $('btnStart').hidden=false;$('btnStop').hidden=true;$('btnListen').disabled=false;
@@ -782,7 +749,6 @@ function finishSession(auto){
 
 /* ---------- Similar ayat (mutashabihat) index ----------
    Maps three consecutive words inside an ayah to the words that follow them anywhere in the Quran. */
-const GRACE_MS=900;
 let ALT=null;
 function buildAlt(){
   const m=new Map();
@@ -801,25 +767,6 @@ function altFor(words,p){
   if(!ALT||p<3||words[p-3].k!==words[p].k)return null;
   const list=ALT.get(words[p-3].n+' '+words[p-2].n+' '+words[p-1].n);
   return list&&list.length>1?list:null;
-}
-
-/* A wrong or missed word that is still unresolved is corrected once, after a short pause
-   that lets the recogniser deliver the rest of the phrase. Later results do not restart the wait. */
-function checkUnresolved(){
-  if(!S||!S.on||S.muted||!store.settings.correct)return;
-  const p=S.tr.ptr;
-  const st=p<S.tr.words.length?S.tr.status[p]:'';
-  if(st==='wrong'||st==='skipped'){
-    if(S.graceAt!==p){
-      S.graceAt=p;clearTimeout(S.grace);
-      const msg=st==='skipped'?'skip_warn':'';
-      S.grace=setTimeout(()=>{
-        if(!S||!S.on||S.muted)return;
-        const st2=S.tr.status[p];
-        if(S.tr.ptr===p&&(st2==='wrong'||st2==='skipped')){S.graceAt=-1;speakCorrection(p,msg);}
-      },GRACE_MS);
-    }
-  }else{clearTimeout(S.grace);S.graceAt=-1;}
 }
 
 /* ---------- Spoken correction ---------- */
@@ -1132,7 +1079,7 @@ document.addEventListener('change',e=>{
   else if(el.dataset&&el.dataset.note){const st=store.students[tStudent];const s=st.sessions.find(x=>String(x.id)===el.dataset.note);if(s){s.note=el.value;save();}}
 });
 $('stuName').addEventListener('change',e=>{store.cur=e.target.value.trim();save();renderStudents();renderCurrentTab();});
-[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sSrc','src',String],['sStrict','strict',null],['sMut','mut',null],['sRetry','retries',Number],['sQari','qari',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
+[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sSrc','src',String],['sMut','mut',null],['sRetry','retries',Number],['sQari','qari',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
   const el=$(id);
   if(el.type==='checkbox')el.checked=!!store.settings[key];else el.value=store.settings[key];
   el.addEventListener('change',()=>{
