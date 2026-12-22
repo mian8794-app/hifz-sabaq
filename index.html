@@ -81,6 +81,7 @@ details.set summary{cursor:pointer;color:var(--muted)}
 .live-hide .w.pending.cur{box-shadow:inset 0 -3px 0 var(--muted)}
 .mark{font-family:var(--quran);color:var(--muted);margin-inline-start:.3em;font-size:.7em;display:inline-block}
 .ay.playing{background:color-mix(in srgb,var(--hint) 12%,transparent);border-radius:8px}
+.more{font-family:var(--ui);font-size:1rem;color:var(--muted);text-align:center;padding:6px 0}
 .ph{font-family:var(--ui);color:var(--muted);font-size:1rem;direction:inherit;text-align:center;padding:40px 0}
 .note{color:var(--muted);font-size:.88em;margin:10px 16px 14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
@@ -329,6 +330,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
+ more:n=>`… ${n} آیات مزید`,
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -357,6 +359,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
+ more:n=>`… ${n} more ayat`,
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -481,30 +484,54 @@ function showSelection(){
   const keys=currentKeys();
   readerKeys=keys;readerWords=buildWords(keys);
   $('selCount').textContent=keys.length?t('counts')(keys.length,readerWords.length):'';
-  mountReader(readerWords,null);
+  setReader(readerWords,null);
   $('btnStart').disabled=!keys.length;$('btnListen').disabled=!keys.length;
 }
 
 /* ---------- Reader ---------- */
-function mountReader(words,status){
-  const box=$('reader');
-  if(!words.length){box.innerHTML=`<div class="ph">${esc(t('empty'))}</div>`;return;}
-  let h='',cur=null;
+/* Only a few ayat are in the page at any time; the window follows the recitation. */
+const WIN_BEFORE=1,WIN_AFTER=2;
+let R={words:[],ays:[],st:null,lo:-1,hi:-1};
+function setReader(words,status){
+  R.words=words;R.st=status;R.ays=[];R.lo=-1;R.hi=-1;
   words.forEach((w,i)=>{
-    if(w.k!==cur){if(cur!==null)h+=`<span class="mark">﴿${toAr(cur.split(':')[1])}﴾</span></span> `;h+=`<span class="ay" data-k="${w.k}">`;cur=w.k;}
-    h+=`<span class="w ${status?status[i]:'pending'}" data-n="${i}">${esc(w.w)}</span>`;
+    const l=R.ays[R.ays.length-1];
+    if(l&&l.k===w.k)l.to=i+1;else R.ays.push({k:w.k,from:i,to:i+1});
   });
-  h+=`<span class="mark">﴿${toAr(cur.split(':')[1])}﴾</span></span>`;
+  renderWin(0,true);
+}
+function ayOfWord(i){const n=R.ays.findIndex(y=>i<y.to);return n<0?R.ays.length-1:n;}
+function ayOfKey(k){return R.ays.findIndex(y=>y.k===k);}
+function renderWin(ai,force){
+  const box=$('reader');
+  if(!R.words.length){box.innerHTML=`<div class="ph">${esc(t('empty'))}</div>`;return true;}
+  const lo=Math.max(0,ai-WIN_BEFORE),hi=Math.min(R.ays.length,ai+WIN_AFTER+1);
+  if(!force&&lo===R.lo&&hi===R.hi)return false;
+  R.lo=lo;R.hi=hi;
+  let h='';
+  if(lo>0)h+=`<div class="more">${esc(t('more')(lo))}</div>`;
+  for(let a=lo;a<hi;a++){
+    const y=R.ays[a];
+    h+=`<span class="ay" data-k="${y.k}">`;
+    for(let i=y.from;i<y.to;i++)h+=`<span class="w ${R.st?R.st[i]:'pending'}" data-n="${i}">${esc(R.words[i].w)}</span>`;
+    h+=`<span class="mark">﴿${toAr(y.k.split(':')[1])}﴾</span></span> `;
+  }
+  if(hi<R.ays.length)h+=`<div class="more">${esc(t('more')(R.ays.length-hi))}</div>`;
   box.innerHTML=h;
+  return true;
 }
 function paint(v){
-  const els=$('reader').querySelectorAll('.w');
-  els.forEach((el,i)=>{
-    const c=v.status[i]+(i===v.ptr&&S&&S.on?' cur':'');
+  if(!R.words.length)return;
+  R.st=v.status;
+  const moved=renderWin(ayOfWord(Math.min(v.ptr,R.words.length-1)));
+  const live=S&&S.on;
+  $('reader').querySelectorAll('.w').forEach(el=>{
+    const i=+el.dataset.n;
+    const c=v.status[i]+(i===v.ptr&&live?' cur':'');
     if(el.className!=='w '+c)el.className='w '+c;
   });
   const cur=$('reader').querySelector('.w.cur');
-  if(cur)cur.scrollIntoView({block:'center',behavior:'smooth'});
+  if(cur)cur.scrollIntoView({block:'center',behavior:moved?'auto':'smooth'});
 }
 
 /* ---------- Status chip & timer ---------- */
@@ -531,7 +558,7 @@ function startSession(keys,label){
   view=S.tr;
   $('summary').hidden=true;
   $('reader').classList.toggle('live-hide',!!store.settings.hidden);
-  mountReader(words,S.tr.status);paint(S.tr);
+  setReader(words,S.tr.status);paint(S.tr);
   $('btnStart').hidden=true;$('btnStop').hidden=false;$('btnListen').disabled=true;
   setChip('listen');armTimer();startRec();
 }
@@ -696,6 +723,7 @@ function nextAudio(){
   au.src=store.settings.audio+String(s).padStart(3,'0')+String(a).padStart(3,'0')+'.mp3';
   au.playbackRate=+store.settings.speed||1;
   document.querySelectorAll('.ay.playing').forEach(e=>e.classList.remove('playing'));
+  const ai=ayOfKey(k);if(ai>=0)renderWin(ai);
   const ay=$('reader').querySelector(`.ay[data-k="${k}"]`);
   if(ay){ay.classList.add('playing');ay.scrollIntoView({block:'center',behavior:'smooth'});}
   au.play().catch(()=>{setChip('err',t('net_err'));stopAudio(true);});
@@ -805,7 +833,7 @@ $('stuName').addEventListener('change',e=>{store.cur=e.target.value.trim();save(
 async function init(){
   try{
     const r=await fetch('quran-data.json');
-    if(r.ok){const extra=await r.json();Object.keys(extra).forEach(k=>{DATA[k]=extra[k];});}
+    if(r.ok){const extra=await r.json();Object.keys(extra).forEach(k=>{if(/^\d+$/.test(k))DATA[k]=extra[k];});}
   }catch(e){}
   if(!SR){$('supportNote').textContent=t('no_sr');$('supportNote').hidden=false;}
   else if(location.protocol==='file:'){$('supportNote').textContent=t('file_warn');$('supportNote').hidden=false;}
