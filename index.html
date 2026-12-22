@@ -196,6 +196,12 @@ function norm(w){
     .replace(/\u0624/g,'\u0648').replace(/\u0626/g,'\u064A').replace(/\u0621/g,'')
     .replace(/[^\u0621-\u064A]/g,'');
 }
+function norm2(w){return norm(String(w).replace(/\u0670/g,'\u0627'));}
+function wsim(t,w){
+  let s=sim(t,w.n);
+  if(w.n2&&w.n2!==w.n){const s2=sim(t,w.n2);if(s2>s)s=s2;}
+  return s;
+}
 function sim(a,b){
   if(a===b)return 1;
   const m=a.length,n=b.length;
@@ -243,15 +249,37 @@ function feed(tr,token,level,opt){
   if(p>=W.length)return 'done';
   const t=norm(token);
   if(!t)return 'noise';
-  const s0=sim(t,W[p].n);
+  const s0=wsim(t,W[p]);
   if(s0>=L.ok){
     if(tr.status[p]==='wrong'||tr.status[p]==='skipped')tr.status[p]='fixed';
     else if(tr.status[p]==='pending')tr.status[p]='ok';
     tr.ptr=p+1;
     return 'ok';
   }
+  /* words that are recited joined (wasl): the recogniser may return them as one token */
+  const JT=Math.min(0.95,L.ok+0.1);
+  for(let m=1;m<=2&&p+m<W.length;m++){
+    for(const v of ['n','n2']){
+      for(const strip of [false,true]){
+        let j=W[p][v]||W[p].n;
+        for(let q=1;q<=m;q++){
+          let n=W[p+q][v]||W[p+q].n;
+          if(strip&&n.length>4&&n.slice(0,2)==='\u0627\u0644')n=n.slice(2);
+          j+=n;
+        }
+        if(t.length>W[p].n.length+1&&sim(t,j)>=JT){
+          for(let i=p;i<=p+m;i++){
+            if(tr.status[i]==='wrong'||tr.status[i]==='skipped')tr.status[i]='fixed';
+            else if(tr.status[i]==='pending')tr.status[i]='ok';
+          }
+          tr.ptr=p+m+1;
+          return 'ok';
+        }
+      }
+    }
+  }
   for(let k=1;k<=3&&p+k<W.length;k++){
-    const s=sim(t,W[p+k].n);
+    const s=wsim(t,W[p+k]);
     if(s>=L.skip&&(W[p+k].n.length>=3||s===1)){
       /* the student jumped over word p: do not move on, ask for it again */
       if(tr.status[p]==='pending'){
@@ -275,7 +303,7 @@ function feed(tr,token,level,opt){
     const list=opt.alt(W,p);
     if(list){
       for(const a of list){
-        if(a.n.length>=2&&sim(a.n,W[p].n)<0.8&&sim(t,a.n)>=Math.max(L.ok,0.8))
+        if(a.n.length>=2&&sim(a.n,W[p].n)<0.8&&wsim(t,a)>=Math.max(L.ok,0.8))
           return strike(tr,p,t,opt,a.k);
       }
     }
@@ -455,7 +483,7 @@ function buildWords(keys){
   keys.forEach(k=>{
     const [s,a]=k.split(':').map(Number);
     let wc=0;
-    DATA[s].ayat[a-1].split(/\s+/).filter(Boolean).forEach(w=>{const n=norm(w);if(n){wc++;words.push({w,n,k,wi:wc});}});
+    DATA[s].ayat[a-1].split(/\s+/).filter(Boolean).forEach(w=>{const n=norm(w);if(n){wc++;const n2=norm2(w);words.push({w,n,n2:n2!==n?n2:undefined,k,wi:wc});}});
   });
   return words;
 }
@@ -725,11 +753,12 @@ let ALT=null;
 function buildAlt(){
   const m=new Map();
   surahNums().forEach(s=>DATA[s].ayat.forEach((ay,ai)=>{
-    const ws=ay.split(/\s+/).map(norm).filter(Boolean);
+    const raw=ay.split(/\s+/).filter(x=>norm(x));
+    const ws=raw.map(norm);
     for(let i=3;i<ws.length;i++){
       const key=ws[i-3]+' '+ws[i-2]+' '+ws[i-1];
       let arr=m.get(key);if(!arr){arr=[];m.set(key,arr);}
-      if(!arr.some(x=>x.n===ws[i]))arr.push({n:ws[i],k:s+':'+(ai+1)});
+      if(!arr.some(x=>x.n===ws[i])){const n2=norm2(raw[i]);arr.push({n:ws[i],n2:n2!==ws[i]?n2:undefined,k:s+':'+(ai+1)});}
     }
   }));
   ALT=m;
