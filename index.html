@@ -81,6 +81,8 @@ details.set summary{cursor:pointer;color:var(--muted)}
 .live-hide .w.pending.cur{box-shadow:inset 0 -3px 0 var(--muted)}
 .mark{font-family:var(--quran);color:var(--muted);margin-inline-start:.3em;font-size:.7em;display:inline-block}
 .ay.playing{background:color-mix(in srgb,var(--hint) 12%,transparent);border-radius:8px}
+.navrow{display:flex;gap:8px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--line)}
+.navrow button{padding:5px 12px}
 .more{font-family:var(--ui);font-size:1rem;color:var(--muted);text-align:center;padding:6px 0}
 .ph{font-family:var(--ui);color:var(--muted);font-size:1rem;direction:inherit;text-align:center;padding:40px 0}
 .note{color:var(--muted);font-size:.88em;margin:10px 16px 14px}
@@ -163,6 +165,11 @@ textarea{width:100%;min-height:60px}
           <span class="chip" id="chip"></span>
         </div>
         <div class="timer"><i id="timerFill"></i></div>
+        <div class="navrow">
+          <button id="btnPrevAy" type="button" data-i="prev_ay"></button>
+          <button id="btnNextAy" type="button" data-i="next_ay"></button>
+          <button id="btnCurAy" type="button" data-i="cur_ay" hidden></button>
+        </div>
         <div id="reader" aria-live="polite"></div>
         <p class="note" id="supportNote" hidden></p>
       </div>
@@ -330,7 +337,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
- more:n=>`… ${n} آیات مزید`,
+ more:n=>`… ${n} آیات مزید`,prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -359,7 +366,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
- more:n=>`… ${n} more ayat`,
+ more:n=>`… ${n} more ayat`,prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -491,9 +498,9 @@ function showSelection(){
 /* ---------- Reader ---------- */
 /* Only a few ayat are in the page at any time; the window follows the recitation. */
 const WIN_BEFORE=1,WIN_AFTER=2;
-let R={words:[],ays:[],st:null,lo:-1,hi:-1};
+let R={words:[],ays:[],st:null,lo:-1,hi:-1,focus:0,browsing:false,lastPai:-1};
 function setReader(words,status){
-  R.words=words;R.st=status;R.ays=[];R.lo=-1;R.hi=-1;
+  R.words=words;R.st=status;R.ays=[];R.lo=-1;R.hi=-1;R.focus=0;R.browsing=false;R.lastPai=-1;
   words.forEach((w,i)=>{
     const l=R.ays[R.ays.length-1];
     if(l&&l.k===w.k)l.to=i+1;else R.ays.push({k:w.k,from:i,to:i+1});
@@ -502,8 +509,15 @@ function setReader(words,status){
 }
 function ayOfWord(i){const n=R.ays.findIndex(y=>i<y.to);return n<0?R.ays.length-1:n;}
 function ayOfKey(k){return R.ays.findIndex(y=>y.k===k);}
+function updateNav(){
+  const n=R.ays.length;
+  $('btnPrevAy').disabled=!n||R.focus<=0;
+  $('btnNextAy').disabled=!n||R.focus>=n-1;
+  $('btnCurAy').hidden=!(S&&S.on&&R.browsing);
+}
 function renderWin(ai,force){
   const box=$('reader');
+  R.focus=ai;updateNav();
   if(!R.words.length){box.innerHTML=`<div class="ph">${esc(t('empty'))}</div>`;return true;}
   const lo=Math.max(0,ai-WIN_BEFORE),hi=Math.min(R.ays.length,ai+WIN_AFTER+1);
   if(!force&&lo===R.lo&&hi===R.hi)return false;
@@ -520,18 +534,39 @@ function renderWin(ai,force){
   box.innerHTML=h;
   return true;
 }
-function paint(v){
-  if(!R.words.length)return;
-  R.st=v.status;
-  const moved=renderWin(ayOfWord(Math.min(v.ptr,R.words.length-1)));
+function applyClasses(v){
   const live=S&&S.on;
   $('reader').querySelectorAll('.w').forEach(el=>{
     const i=+el.dataset.n;
     const c=v.status[i]+(i===v.ptr&&live?' cur':'');
     if(el.className!=='w '+c)el.className='w '+c;
   });
+}
+function paint(v){
+  if(!R.words.length)return;
+  R.st=v.status;
+  const pai=ayOfWord(Math.min(v.ptr,R.words.length-1));
+  if(R.browsing&&pai===R.lastPai){applyClasses(v);return;}
+  R.browsing=false;R.lastPai=pai;
+  const moved=renderWin(pai);
+  applyClasses(v);
   const cur=$('reader').querySelector('.w.cur');
   if(cur)cur.scrollIntoView({block:'center',behavior:moved?'auto':'smooth'});
+}
+function navAy(d){
+  if(!R.ays.length)return;
+  const ai=Math.max(0,Math.min(R.ays.length-1,R.focus+d));
+  if(S&&S.on){R.browsing=true;}
+  renderWin(ai,true);
+  if(view&&S&&S.on)applyClasses(view);
+  updateNav();
+  const el=$('reader').querySelector(`.ay[data-k="${R.ays[ai].k}"]`);
+  if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
+}
+function goCurrent(){
+  R.browsing=false;
+  if(view)paint(view);
+  updateNav();
 }
 
 /* ---------- Status chip & timer ---------- */
@@ -616,6 +651,7 @@ function finishSession(auto){
   try{S.rec&&S.rec.stop();}catch(e){}
   $('btnStart').hidden=false;$('btnStop').hidden=true;$('btnListen').disabled=false;
   $('reader').classList.remove('live-hide');
+  R.browsing=false;
   paint(S.tr);
   setChip(auto?'done':'stopped');
   const sm=summarize(S.tr);
@@ -803,6 +839,9 @@ document.addEventListener('click',e=>{
   switch(b.id){
     case 'langBtn':store.settings.lang=store.settings.lang==='ur'?'en':'ur';save();applyLang();break;
     case 'btnStart':startSession(currentKeys());break;
+    case 'btnPrevAy':navAy(-1);break;
+    case 'btnNextAy':navAy(1);break;
+    case 'btnCurAy':goCurrent();break;
     case 'btnStop':finishSession(false);break;
     case 'btnListen':playQ?stopAudio():playRange(currentKeys());break;
     case 'sumRetry':startSession(S?S.keys:currentKeys(),S&&S.label);break;
