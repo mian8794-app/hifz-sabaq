@@ -198,9 +198,14 @@ function norm(w){
 }
 function norm2(w){return norm(String(w).replace(/\u0670/g,'\u0627'));}
 function wsim(t,w){
-  let s=sim(t,w.n);
-  if(w.n2&&w.n2!==w.n){const s2=sim(t,w.n2);if(s2>s)s=s2;}
-  return s;
+  let best=0;
+  for(const v of [w.n,w.n2]){
+    if(!v)continue;
+    let x=sim(t,v);if(x>best)best=x;
+    /* when recited joined, the recogniser often leaves out the leading "al" */
+    if(v.length>4&&v.slice(0,2)==='\u0627\u0644'){x=sim(t,v.slice(2));if(x>best)best=x;}
+  }
+  return best;
 }
 function sim(a,b){
   if(a===b)return 1;
@@ -216,7 +221,7 @@ function sim(a,b){
   }
   return 1-prev[n]/Math.max(m,n);
 }
-const LV={normal:{ok:0.7,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},high:{ok:0.9,wrong:0.55,skip:0.95}};
+const LV={normal:{ok:0.65,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},high:{ok:0.9,wrong:0.55,skip:0.95}};
 function makeTracker(words){
   return {words,ptr:0,status:words.map(()=>'pending'),events:[],hints:0};
 }
@@ -281,6 +286,20 @@ function feed(tr,token,level,opt){
   for(let k=1;k<=3&&p+k<W.length;k++){
     const s=wsim(t,W[p+k]);
     if(s>=L.skip&&(W[p+k].n.length>=3||s===1)){
+      /* short words (3 letters or fewer) are often dropped by the recogniser: accept them
+         silently unless the level is High */
+      if(level!=='high'){
+        let shortOnly=true;
+        for(let i=p;i<p+k;i++){if(W[i].n.length>3)shortOnly=false;}
+        if(shortOnly){
+          for(let i=p;i<=p+k;i++){
+            if(tr.status[i]==='pending')tr.status[i]='ok';
+            else if(tr.status[i]==='wrong'||tr.status[i]==='skipped')tr.status[i]='fixed';
+          }
+          tr.ptr=p+k+1;
+          return 'ok';
+        }
+      }
       /* the student jumped over word p: do not move on, ask for it again */
       if(tr.status[p]==='pending'){
         tr.status[p]='skipped';
@@ -453,8 +472,9 @@ const LS='hifz.v1';
 function loadStore(){try{return JSON.parse(localStorage.getItem(LS))||{};}catch(e){return {};}}
 const store=loadStore();
 store.students=store.students||{};store.cur=store.cur||'';
-store.settings=Object.assign({src:'quran',mut:true,retries:3,qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
+store.settings=Object.assign({v:2,src:'quran',mut:true,retries:3,qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1.5,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
 function save(){try{localStorage.setItem(LS,JSON.stringify(store));}catch(e){}}
+if(!store.settings.vApplied){store.settings.speed=1.5;store.settings.level='normal';store.settings.vApplied=true;save();}
 function me(){const n=store.cur||'Guest';return store.students[n]=store.students[n]||{sessions:[],weak:{}};}
 const $=id=>document.getElementById(id);
 const t=k=>T[store.settings.lang][k];
@@ -685,6 +705,7 @@ function startRec(){
     }
     if(S.muted){S.finalCount=finals.length;return;}
     const lvl=store.settings.level;let lastRes='';
+    if(finals.length>S.finalCount)clearTimeout(S.grace);
     S.batch=(S.batch||0)+1;
     const opt={alt:store.settings.mut?altFor:null,batch:S.batch};
     finals.slice(S.finalCount).forEach(tok=>{const r=feed(S.tr,tok,lvl,opt);if(r!=='noise'&&r!=='done')lastRes=r;});
@@ -695,7 +716,19 @@ function startRec(){
     view=pv;paint(pv);
     if(pv.ptr>S.lastPtr){S.lastPtr=pv.ptr;setChip('listen');armTimer();}
     if(S.tr.ptr>=S.tr.words.length){finishSession(true);return;}
-    if((lastRes==='wrong'||lastRes==='similar'||lastRes==='skipmiss')&&store.settings.correct)speakCorrection(S.tr.ptr,lastRes==='similar'?'similar_warn':lastRes==='skipmiss'?'skip_warn':'');
+    if(store.settings.correct){
+      if(lastRes==='similar')speakCorrection(S.tr.ptr,'similar_warn');
+      else if(lastRes==='wrong'||lastRes==='skipmiss'){
+        /* wait a moment: the recogniser may still deliver the rest of the phrase */
+        const at=S.tr.ptr,msg=lastRes==='skipmiss'?'skip_warn':'';
+        clearTimeout(S.grace);
+        S.grace=setTimeout(()=>{
+          if(!S||!S.on||S.muted)return;
+          const st=S.tr.status[at];
+          if(S.tr.ptr===at&&(st==='wrong'||st==='skipped'))speakCorrection(at,msg);
+        },GRACE_MS);
+      }
+    }
   };
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){setChip('err',t('mic_denied'));S.stopRestart=true;}
@@ -722,6 +755,7 @@ function armTimer(){
 }
 function finishSession(auto){
   if(!S||!S.on)return;
+  clearTimeout(S.grace);
   S.on=false;try{cau.pause();speechSynthesis.cancel();}catch(e){}clearTimeout(S.timer);drain(0);
   try{S.rec&&S.rec.stop();}catch(e){}
   $('btnStart').hidden=false;$('btnStop').hidden=true;$('btnListen').disabled=false;
@@ -749,6 +783,7 @@ function finishSession(auto){
 
 /* ---------- Similar ayat (mutashabihat) index ----------
    Maps three consecutive words inside an ayah to the words that follow them anywhere in the Quran. */
+const GRACE_MS=1200;
 let ALT=null;
 function buildAlt(){
   const m=new Map();
