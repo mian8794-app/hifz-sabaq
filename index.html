@@ -147,9 +147,10 @@ textarea{width:100%;min-height:60px}
             <div class="row"><label for="sCorrect" data-i="set_correct"></label><input type="checkbox" id="sCorrect"></div>
             <div class="row"><label for="sHidden" data-i="set_hidden"></label><input type="checkbox" id="sHidden"></div>
             <div class="row"><label for="sSpeed" data-i="set_speed"></label>
-              <select id="sSpeed"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></div>
+              <select id="sSpeed"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></div>
             <div class="row"><label for="sRepeat" data-i="set_repeat"></label>
               <select id="sRepeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></div>
+            <div class="row"><label for="sQari" data-i="set_qari"></label><input type="number" id="sQari" min="1" max="999" step="1"></div>
             <div class="row"><label for="sAudio" data-i="set_audio"></label><input type="text" id="sAudio" dir="ltr"></div>
             <div class="row"><label for="sLang" data-i="set_rec"></label><input type="text" id="sLang" dir="ltr"></div>
           </div>
@@ -337,7 +338,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
- more:n=>`… ${n} آیات مزید`,prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
+ more:n=>`… ${n} آیات مزید`,timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -366,7 +367,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
- more:n=>`… ${n} more ayat`,prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
+ more:n=>`… ${n} more ayat`,timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -387,7 +388,7 @@ const LS='hifz.v1';
 function loadStore(){try{return JSON.parse(localStorage.getItem(LS))||{};}catch(e){return {};}}
 const store=loadStore();
 store.students=store.students||{};store.cur=store.cur||'';
-store.settings=Object.assign({level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
+store.settings=Object.assign({qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
 function save(){try{localStorage.setItem(LS,JSON.stringify(store));}catch(e){}}
 function me(){const n=store.cur||'Guest';return store.students[n]=store.students[n]||{sessions:[],weak:{}};}
 const $=id=>document.getElementById(id);
@@ -416,7 +417,8 @@ function buildWords(keys){
   const words=[];
   keys.forEach(k=>{
     const [s,a]=k.split(':').map(Number);
-    DATA[s].ayat[a-1].split(/\s+/).filter(Boolean).forEach((w,wi)=>{const n=norm(w);if(n)words.push({w,n,k,wi:wi+1});});
+    let wc=0;
+    DATA[s].ayat[a-1].split(/\s+/).filter(Boolean).forEach(w=>{const n=norm(w);if(n){wc++;words.push({w,n,k,wi:wc});}});
   });
   return words;
 }
@@ -480,6 +482,7 @@ function renderSelector(){
 }
 function onSelChange(e){
   const f=e.target.dataset.f;if(!f)return;
+  stopAudio();
   const v=+e.target.value;sel[f]=v;
   if(f==='s'){sel.a1=1;sel.a2=DATA[v].ayat.length;renderSelector();}
   if(f==='S1'){sel.A1=1;renderSelector();}
@@ -496,11 +499,11 @@ function showSelection(){
 }
 
 /* ---------- Reader ---------- */
-/* Only a few ayat are in the page at any time; the window follows the recitation. */
-const WIN_BEFORE=1,WIN_AFTER=2;
-let R={words:[],ays:[],st:null,lo:-1,hi:-1,focus:0,browsing:false,lastPai:-1};
+/* A fixed-size window of WIN ayat is in the page; it never shrinks at the ends. */
+const WIN=4;
+let R={words:[],ays:[],st:null,lo:0,hi:0,browsing:false,lastPai:-1};
 function setReader(words,status){
-  R.words=words;R.st=status;R.ays=[];R.lo=-1;R.hi=-1;R.focus=0;R.browsing=false;R.lastPai=-1;
+  R.words=words;R.st=status;R.ays=[];R.lo=0;R.hi=0;R.browsing=false;R.lastPai=-1;
   words.forEach((w,i)=>{
     const l=R.ays[R.ays.length-1];
     if(l&&l.k===w.k)l.to=i+1;else R.ays.push({k:w.k,from:i,to:i+1});
@@ -509,33 +512,34 @@ function setReader(words,status){
 }
 function ayOfWord(i){const n=R.ays.findIndex(y=>i<y.to);return n<0?R.ays.length-1:n;}
 function ayOfKey(k){return R.ays.findIndex(y=>y.k===k);}
+function winFor(ai){return Math.max(0,Math.min(ai-1,R.ays.length-WIN));}
 function updateNav(){
   const n=R.ays.length;
-  $('btnPrevAy').disabled=!n||R.focus<=0;
-  $('btnNextAy').disabled=!n||R.focus>=n-1;
+  $('btnPrevAy').disabled=!n||R.lo<=0;
+  $('btnNextAy').disabled=!n||R.hi>=n;
   $('btnCurAy').hidden=!(S&&S.on&&R.browsing);
 }
-function renderWin(ai,force){
+function renderWin(lo,force){
   const box=$('reader');
-  R.focus=ai;updateNav();
-  if(!R.words.length){box.innerHTML=`<div class="ph">${esc(t('empty'))}</div>`;return true;}
-  const lo=Math.max(0,ai-WIN_BEFORE),hi=Math.min(R.ays.length,ai+WIN_AFTER+1);
-  if(!force&&lo===R.lo&&hi===R.hi)return false;
+  if(!R.words.length){box.innerHTML=`<div class="ph">${esc(t('empty'))}</div>`;R.lo=0;R.hi=0;updateNav();return true;}
+  const n=R.ays.length;
+  lo=Math.max(0,Math.min(lo,Math.max(0,n-WIN)));
+  const hi=Math.min(n,lo+WIN);
+  if(!force&&lo===R.lo&&hi===R.hi){updateNav();return false;}
   R.lo=lo;R.hi=hi;
   let h='';
-  if(lo>0)h+=`<div class="more">${esc(t('more')(lo))}</div>`;
   for(let a=lo;a<hi;a++){
     const y=R.ays[a];
     h+=`<span class="ay" data-k="${y.k}">`;
     for(let i=y.from;i<y.to;i++)h+=`<span class="w ${R.st?R.st[i]:'pending'}" data-n="${i}">${esc(R.words[i].w)}</span>`;
     h+=`<span class="mark">﴿${toAr(y.k.split(':')[1])}﴾</span></span> `;
   }
-  if(hi<R.ays.length)h+=`<div class="more">${esc(t('more')(R.ays.length-hi))}</div>`;
   box.innerHTML=h;
+  updateNav();
   return true;
 }
-function applyClasses(v){
-  const live=S&&S.on;
+function applyClasses(v,live){
+  if(live===undefined)live=!!(S&&S.on);
   $('reader').querySelectorAll('.w').forEach(el=>{
     const i=+el.dataset.n;
     const c=v.status[i]+(i===v.ptr&&live?' cur':'');
@@ -548,20 +552,22 @@ function paint(v){
   const pai=ayOfWord(Math.min(v.ptr,R.words.length-1));
   if(R.browsing&&pai===R.lastPai){applyClasses(v);return;}
   R.browsing=false;R.lastPai=pai;
-  const moved=renderWin(pai);
+  const moved=renderWin(winFor(pai));
   applyClasses(v);
   const cur=$('reader').querySelector('.w.cur');
   if(cur)cur.scrollIntoView({block:'center',behavior:moved?'auto':'smooth'});
 }
 function navAy(d){
-  if(!R.ays.length)return;
-  const ai=Math.max(0,Math.min(R.ays.length-1,R.focus+d));
-  if(S&&S.on){R.browsing=true;}
-  renderWin(ai,true);
-  if(view&&S&&S.on)applyClasses(view);
-  updateNav();
-  const el=$('reader').querySelector(`.ay[data-k="${R.ays[ai].k}"]`);
-  if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
+  const n=R.ays.length;if(!n)return;
+  const lo=Math.max(0,Math.min(R.lo+d,Math.max(0,n-WIN)));
+  if(lo===R.lo)return;
+  if(S&&S.on)R.browsing=true;
+  renderWin(lo,true);
+  if(P&&playQ)applyClasses({status:P.st,ptr:P.ptr},true);
+  else if(view&&S&&S.on)applyClasses(view);
+  const els=$('reader').querySelectorAll('.ay');
+  const el=d<0?els[0]:els[els.length-1];
+  if(el)el.scrollIntoView({block:d<0?'start':'end',behavior:'smooth'});
 }
 function goCurrent(){
   R.browsing=false;
@@ -574,7 +580,7 @@ let chipState='ready',chipMsg='';
 function setChip(s,msg){chipState=s;chipMsg=msg||'';renderChip();}
 function renderChip(){
   const c=$('chip');
-  const map={ready:['',t('ready')],listen:['live',t('listening')],hint:['hint',t('hint')],done:['',t('finished')],stopped:['',t('stopped')],err:['err',chipMsg],play:['hint',t('playing')],corr:['err',t('correcting')]};
+  const map={ready:['',t('ready')],listen:['live',t('listening')],hint:['hint',t('hint')],done:['',t('finished')],stopped:['',t('stopped')],err:['err',chipMsg],play:['hint',chipMsg||t('playing')],corr:['err',t('correcting')]};
   const [cls,txt]=map[chipState]||['',''];
   c.className='chip '+cls;c.textContent=txt;
 }
@@ -744,34 +750,157 @@ function renderSummary(tr,sm,secs){
   el.hidden=false;el.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
-/* ---------- Qari audio ---------- */
-const au=new Audio();let playQ=null;
+/* ---------- Qari audio ----------
+   Preferred: Quran.com chapter audio with real word timings (segments), fetched at run time.
+   Fallback: one mp3 per ayah (EveryAyah) with word times estimated from letter counts. */
+const au=new Audio();let playQ=null,P=null;
+const TMP={};
+function parseTiming(j){
+  const af=j&&j.audio_file;
+  if(!af||!/^https?:/.test(af.audio_url||''))return null;
+  const by={};
+  (af.timestamps||[]).forEach(t=>{
+    const segs=(t.segments||[]).filter(sg=>Array.isArray(sg)&&sg.length>=3).map(sg=>{
+      const n=sg.length;return {w:+(n>=4?sg[1]:sg[0]),f:+sg[n-2],t:+sg[n-1]};
+    });
+    if(segs.length&&Math.min(...segs.map(x=>x.w))===0)segs.forEach(x=>{x.w+=1;});
+    by[t.verse_key]={from:+t.timestamp_from,to:+t.timestamp_to,segs};
+  });
+  return Object.keys(by).length?{url:af.audio_url,by}:null;
+}
+function getTiming(s){
+  const rid=+store.settings.qari||7,key=rid+':'+s;
+  if(!(key in TMP)){
+    TMP[key]=fetch(`https://api.quran.com/api/v4/chapter_recitations/${rid}/${s}?segments=true`)
+      .then(r=>r.ok?r.json():null).then(parseTiming).catch(()=>null)
+      .then(v=>{if(!v)delete TMP[key];return v;});
+  }
+  return TMP[key];
+}
+function ayWeights(ai){
+  const y=R.ays[ai],cum=[];let tot=0;
+  for(let i=y.from;i<y.to;i++){
+    cum.push(tot);
+    const n=R.words[i].n;
+    tot+=n.length+0.6*(n.match(/[\u0627\u0648\u064A]/g)||[]).length;
+  }
+  return {cum,tot};
+}
 function playRange(keys){
   stopAudio();
   const q=[];keys.forEach(k=>{for(let r=0;r<(+store.settings.repeat||1);r++)q.push(k);});
+  P={st:R.words.map(()=>'pending'),ptr:-1,ai:-1,raf:0,w:null,segs:null,chap:false,fin:false,curUrl:null};
+  R.st=P.st;
   playQ={q,i:0};setChip('play');
   $('btnListen').textContent=t('stopListen');$('btnStart').disabled=true;
   nextAudio();
 }
-function nextAudio(){
-  if(!playQ||playQ.i>=playQ.q.length){stopAudio();return;}
-  const k=playQ.q[playQ.i++],[s,a]=k.split(':').map(Number);
-  au.src=store.settings.audio+String(s).padStart(3,'0')+String(a).padStart(3,'0')+'.mp3';
-  au.playbackRate=+store.settings.speed||1;
-  document.querySelectorAll('.ay.playing').forEach(e=>e.classList.remove('playing'));
-  const ai=ayOfKey(k);if(ai>=0)renderWin(ai);
-  const ay=$('reader').querySelector(`.ay[data-k="${k}"]`);
-  if(ay){ay.classList.add('playing');ay.scrollIntoView({block:'center',behavior:'smooth'});}
-  au.play().catch(()=>{setChip('err',t('net_err'));stopAudio(true);});
+function syncLoop(){
+  if(!P)return;
+  cancelAnimationFrame(P.raf);
+  const tick=()=>{
+    if(!playQ||!P||P.ai<0||P.fin)return;
+    const y=R.ays[P.ai],now=au.currentTime;
+    if(P.chap&&now>=P.t1-0.02){ayahDone();return;}
+    let idx=y.from,ready=true;
+    if(P.segs){
+      const ms=now*1000;
+      for(let j=0;j<P.segs.length;j++){if(P.segs[j].f<=ms+20)idx=y.from+j;}
+    }else{
+      let t0,t1;
+      if(P.chap){t0=P.t0;t1=P.t1;}
+      else{const d=au.duration;if(d&&isFinite(d)){t0=0.15;t1=d-0.2;}else ready=false;}
+      if(ready){
+        const f=Math.max(0,Math.min(1,(now-t0)/Math.max(0.3,t1-t0)));
+        const x=f*P.w.tot;
+        for(let j=0;j<P.w.cum.length;j++){if(P.w.cum[j]<=x)idx=y.from+j;}
+      }
+    }
+    if(ready){
+      for(let i=y.from;i<y.to;i++)P.st[i]=i<=idx?'ok':'pending';
+      P.ptr=idx;
+      applyClasses({status:P.st,ptr:idx},true);
+    }
+    P.raf=requestAnimationFrame(tick);
+  };
+  P.raf=requestAnimationFrame(tick);
 }
-function stopAudio(keepChip){
+function ayahDone(){
+  if(!P||P.fin||!playQ)return;
+  P.fin=true;cancelAnimationFrame(P.raf);
+  if(P.ai>=0){
+    const y=R.ays[P.ai];
+    for(let i=y.from;i<y.to;i++)P.st[i]='ok';
+    applyClasses({status:P.st,ptr:-1},true);
+  }
+  nextAudio();
+}
+function fileUrl(s,a){return store.settings.audio+String(s).padStart(3,'0')+String(a).padStart(3,'0')+'.mp3';}
+async function nextAudio(){
+  if(!playQ||playQ.i>=playQ.q.length){stopAudio(false,true);return;}
+  const tok=playQ;
+  const k=playQ.q[playQ.i++],[s,a]=k.split(':').map(Number);
+  const ai=ayOfKey(k);
+  const tm=await getTiming(s);
+  if(playQ!==tok)return;
+  const info=tm&&tm.by[k]&&tm.by[k].to>tm.by[k].from?tm.by[k]:null;
+  const rate=+store.settings.speed||1;
+  document.querySelectorAll('.ay.playing').forEach(e=>e.classList.remove('playing'));
+  if(ai>=0&&P){
+    const y=R.ays[ai],cnt=y.to-y.from;
+    for(let i=y.from;i<y.to;i++)P.st[i]='pending';
+    P.ai=ai;P.fin=false;P.w=ayWeights(ai);P.ptr=y.from;P.chap=!!info;P.segs=null;P.retried=false;
+    if(info){
+      P.t0=info.from/1000;P.t1=info.to/1000;
+      if(info.segs.length===cnt){
+        const m=[];info.segs.forEach(x=>{m[x.w-1]=x;});
+        if(m.length===cnt&&m.every(Boolean))P.segs=m;
+      }
+    }
+    if(ai<R.lo||ai>=R.hi)renderWin(winFor(ai));
+    applyClasses({status:P.st,ptr:-1},true);
+  }
+  setChip('play',t('playing')+' · '+(P&&P.segs?t('timing_real'):t('timing_est')));
+  const ay=$('reader').querySelector(`.ay[data-k="${k}"]`);
+  if(ay){ay.classList.add('playing');ay.scrollIntoView({block:'nearest',behavior:'smooth'});}
+  const useFile=async()=>{
+    if(P){P.chap=false;P.segs=null;P.curUrl=null;}
+    au.defaultPlaybackRate=rate;au.src=fileUrl(s,a);au.playbackRate=rate;
+    await au.play();
+  };
+  try{
+    if(info){
+      if(P.curUrl!==tm.url){
+        P.curUrl=tm.url;au.defaultPlaybackRate=rate;au.src=tm.url;au.playbackRate=rate;
+        await new Promise((res,rej)=>{au.onloadedmetadata=res;au.onerror=rej;});
+        au.onloadedmetadata=null;au.onerror=null;
+      }
+      if(playQ!==tok)return;
+      if(Math.abs(au.currentTime-P.t0)>0.25)au.currentTime=P.t0;
+      au.playbackRate=rate;
+      await au.play();
+    }else await useFile();
+    if(playQ!==tok)return;
+    syncLoop();
+  }catch(e){
+    au.onloadedmetadata=null;au.onerror=null;
+    if(info&&P&&!P.retried&&playQ===tok){
+      P.retried=true;
+      try{await useFile();if(playQ===tok)syncLoop();return;}catch(e2){}
+    }
+    setChip('err',t('net_err'));stopAudio(true);
+  }
+}
+function stopAudio(keepChip,keepView){
   if(!playQ&&au.paused)return;
   playQ=null;au.pause();
+  if(P)cancelAnimationFrame(P.raf);
   document.querySelectorAll('.ay.playing').forEach(e=>e.classList.remove('playing'));
   updateListenBtn();$('btnStart').disabled=!currentKeys().length;
   if(!keepChip&&!(S&&S.on))setChip('ready');
+  if(!keepView&&P){P=null;if(!(S&&S.on))showSelection();}
 }
-au.onended=nextAudio;
+au.onended=ayahDone;
 function updateListenBtn(){$('btnListen').textContent=playQ?t('stopListen'):t('listen');}
 
 /* ---------- Weak ayat ---------- */
@@ -833,7 +962,7 @@ function renderTeacher(){
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab){tab=b.dataset.tab;renderTabs();renderCurrentTab();return;}
-  if(b.dataset.mode){sel.mode=b.dataset.mode;renderModeSeg();renderSelector();showSelection();return;}
+  if(b.dataset.mode){stopAudio();sel.mode=b.dataset.mode;renderModeSeg();renderSelector();showSelection();return;}
   if(b.dataset.weak){startWeak([b.dataset.weak]);return;}
   if(b.dataset.tmark){const st=store.students[tStudent];const k=b.dataset.tmark;st.weak[k]={score:((st.weak[k]&&st.weak[k].score)||0)+2,last:new Date().toLocaleDateString('en-CA')};save();b.disabled=true;return;}
   switch(b.id){
@@ -857,7 +986,7 @@ document.addEventListener('change',e=>{
   else if(el.dataset&&el.dataset.note){const st=store.students[tStudent];const s=st.sessions.find(x=>String(x.id)===el.dataset.note);if(s){s.note=el.value;save();}}
 });
 $('stuName').addEventListener('change',e=>{store.cur=e.target.value.trim();save();renderStudents();renderCurrentTab();});
-[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
+[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sQari','qari',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
   const el=$(id);
   if(el.type==='checkbox')el.checked=!!store.settings[key];else el.value=store.settings[key];
   el.addEventListener('change',()=>{
