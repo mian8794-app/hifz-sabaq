@@ -214,22 +214,25 @@ const LV={normal:{ok:0.7,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},h
 function makeTracker(words){
   return {words,ptr:0,status:words.map(()=>'pending'),events:[],hints:0};
 }
+function tally(tr,p,opt){
+  if(opt.preview)return false;
+  tr.tries=tr.tries||[];tr.tryB=tr.tryB||[];
+  if(opt.batch==null||tr.tryB[p]!==opt.batch){
+    tr.tryB[p]=opt.batch;
+    tr.tries[p]=(tr.tries[p]||0)+1;
+    if(tr.tries[p]>(tr.maxRetry||3))return true;
+  }
+  return false;
+}
 function strike(tr,p,t,opt,simK){
   if(tr.status[p]==='pending'){
     tr.status[p]='wrong';
     tr.events.push({type:'wrong',i:p,heard:t,similar:simK||undefined});
   }
-  if(!opt.preview){
-    tr.tries=tr.tries||[];tr.tryB=tr.tryB||[];
-    if(opt.batch==null||tr.tryB[p]!==opt.batch){
-      tr.tryB[p]=opt.batch;
-      tr.tries[p]=(tr.tries[p]||0)+1;
-      if(tr.tries[p]>(tr.maxRetry||3)){
-        tr.events.push({type:'giveup',i:p});
-        tr.ptr=p+1;
-        return 'giveup';
-      }
-    }
+  if(tally(tr,p,opt)){
+    tr.events.push({type:'giveup',i:p});
+    tr.ptr=p+1;
+    return 'giveup';
   }
   return simK?'similar':'wrong';
 }
@@ -242,7 +245,7 @@ function feed(tr,token,level,opt){
   if(!t)return 'noise';
   const s0=sim(t,W[p].n);
   if(s0>=L.ok){
-    if(tr.status[p]==='wrong')tr.status[p]='fixed';
+    if(tr.status[p]==='wrong'||tr.status[p]==='skipped')tr.status[p]='fixed';
     else if(tr.status[p]==='pending')tr.status[p]='ok';
     tr.ptr=p+1;
     return 'ok';
@@ -250,15 +253,22 @@ function feed(tr,token,level,opt){
   for(let k=1;k<=3&&p+k<W.length;k++){
     const s=sim(t,W[p+k].n);
     if(s>=L.skip&&(W[p+k].n.length>=3||s===1)){
-      for(let i=p;i<p+k;i++){
-        if(tr.status[i]==='pending'||tr.status[i]==='wrong'){
-          if(tr.status[i]==='pending')tr.events.push({type:'skip',i});
-          tr.status[i]='skipped';
-        }
+      /* the student jumped over word p: do not move on, ask for it again */
+      if(tr.status[p]==='pending'){
+        tr.status[p]='skipped';
+        if(!opt.preview)tr.events.push({type:'skip',i:p});
       }
-      tr.status[p+k]=tr.status[p+k]==='hinted'?'hinted':'ok';
-      tr.ptr=p+k+1;
-      return 'skip';
+      if(opt.preview)return 'skipmiss';
+      if(tally(tr,p,opt)){
+        for(let i=p+1;i<p+k;i++){
+          if(tr.status[i]==='pending'){tr.status[i]='skipped';tr.events.push({type:'skip',i});}
+        }
+        tr.status[p+k]=tr.status[p+k]==='hinted'?'hinted':'ok';
+        tr.events.push({type:'giveup',i:p});
+        tr.ptr=p+k+1;
+        return 'giveup';
+      }
+      return 'skipmiss';
     }
   }
   if(opt.alt){
@@ -365,7 +375,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
- more:n=>`… ${n} آیات مزید`,set_src:'آڈیو کا ذریعہ',src_quran:'Quran.com (اصل وقت)',src_every:'EveryAyah',set_mut:'ملتی جلتی آیت پر فوراً روکیں',set_retry:'ایک لفظ پر دوبارہ کوششیں',similar_warn:'ملتی جلتی آیت! صحیح لفظ سنیں',gaveups:'آگے بڑھائے گئے',muts:'ملتی جلتی آیت',pill_gaveup:'آگے بڑھایا',timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
+ more:n=>`… ${n} آیات مزید`,skip_warn:'لفظ چھوٹ گیا! صحیح لفظ سنیں',set_src:'آڈیو کا ذریعہ',src_quran:'Quran.com (اصل وقت)',src_every:'EveryAyah',set_mut:'ملتی جلتی آیت پر فوراً روکیں',set_retry:'ایک لفظ پر دوبارہ کوششیں',similar_warn:'ملتی جلتی آیت! صحیح لفظ سنیں',gaveups:'آگے بڑھائے گئے',muts:'ملتی جلتی آیت',pill_gaveup:'آگے بڑھایا',timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -394,7 +404,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
- more:n=>`… ${n} more ayat`,set_src:'Audio source',src_quran:'Quran.com (real timing)',src_every:'EveryAyah',set_mut:'Stop at similar ayat',set_retry:'Retries per word',similar_warn:'Similar ayah! Listen to the correct word',gaveups:'Moved on',muts:'Similar-ayah slips',pill_gaveup:'moved on',timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
+ more:n=>`… ${n} more ayat`,skip_warn:'A word was missed! Listen to the correct word',set_src:'Audio source',src_quran:'Quran.com (real timing)',src_every:'EveryAyah',set_mut:'Stop at similar ayat',set_retry:'Retries per word',similar_warn:'Similar ayah! Listen to the correct word',gaveups:'Moved on',muts:'Similar-ayah slips',pill_gaveup:'moved on',timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -657,7 +667,7 @@ function startRec(){
     view=pv;paint(pv);
     if(pv.ptr>S.lastPtr){S.lastPtr=pv.ptr;setChip('listen');armTimer();}
     if(S.tr.ptr>=S.tr.words.length){finishSession(true);return;}
-    if((lastRes==='wrong'||lastRes==='similar')&&store.settings.correct)speakCorrection(S.tr.ptr,lastRes==='similar');
+    if((lastRes==='wrong'||lastRes==='similar'||lastRes==='skipmiss')&&store.settings.correct)speakCorrection(S.tr.ptr,lastRes==='similar'?'similar_warn':lastRes==='skipmiss'?'skip_warn':'');
   };
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){setChip('err',t('mic_denied'));S.stopRestart=true;}
@@ -742,12 +752,12 @@ function endCorrection(){
   if(S.recEnded){S.recEnded=false;S.finalCount=0;try{S.rec.start();}catch(e){}}
   setChip('listen');armTimer();
 }
-function speakCorrection(i,similar){
+function speakCorrection(i,msgKey){
   if(!S||!S.on||S.muted)return;
   const w=S.tr.words[i];if(!w)return;
   S.muted=true;S.recEnded=false;clearTimeout(S.timer);drain(0);
   try{S.rec.stop();}catch(e){}
-  setChip('corr',similar?t('similar_warn'):'');
+  setChip('corr',msgKey?t(msgKey):'');
   let done=false;const fin=()=>{if(done)return;done=true;setTimeout(endCorrection,350);};
   const tts=()=>{
     try{
