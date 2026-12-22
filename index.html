@@ -96,7 +96,7 @@ th,td{text-align:start;padding:6px 10px;border-bottom:1px solid var(--line);font
 th{color:var(--muted);font-weight:500}
 .tw{overflow-x:auto}
 .pill{display:inline-block;font-family:var(--quran);font-size:1.5rem;line-height:1.8;padding:0 10px;border-radius:8px;margin:3px;border:1px solid var(--line)}
-.pill.wrong,.pill.skip{color:var(--bad);border-color:var(--bad)}
+.pill.wrong,.pill.skip,.pill.giveup{color:var(--bad);border-color:var(--bad)}
 .pill.hint{color:var(--hint);border-color:var(--hint)}
 .pill small{font-family:var(--ui);font-size:.55em;color:var(--muted);margin-inline-start:6px}
 #summary{margin-top:20px}
@@ -150,6 +150,9 @@ textarea{width:100%;min-height:60px}
               <select id="sSpeed"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></div>
             <div class="row"><label for="sRepeat" data-i="set_repeat"></label>
               <select id="sRepeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></div>
+            <div class="row"><label for="sSrc" data-i="set_src"></label><select id="sSrc"><option value="quran" data-i="src_quran"></option><option value="every" data-i="src_every"></option></select></div>
+            <div class="row"><label for="sMut" data-i="set_mut"></label><input type="checkbox" id="sMut"></div>
+            <div class="row"><label for="sRetry" data-i="set_retry"></label><input type="number" id="sRetry" min="1" max="5" step="1"></div>
             <div class="row"><label for="sQari" data-i="set_qari"></label><input type="number" id="sQari" min="1" max="999" step="1"></div>
             <div class="row"><label for="sAudio" data-i="set_audio"></label><input type="text" id="sAudio" dir="ltr"></div>
             <div class="row"><label for="sLang" data-i="set_rec"></label><input type="text" id="sLang" dir="ltr"></div>
@@ -211,7 +214,27 @@ const LV={normal:{ok:0.7,wrong:0.45,skip:0.85},mid:{ok:0.8,wrong:0.5,skip:0.9},h
 function makeTracker(words){
   return {words,ptr:0,status:words.map(()=>'pending'),events:[],hints:0};
 }
-function feed(tr,token,level){
+function strike(tr,p,t,opt,simK){
+  if(tr.status[p]==='pending'){
+    tr.status[p]='wrong';
+    tr.events.push({type:'wrong',i:p,heard:t,similar:simK||undefined});
+  }
+  if(!opt.preview){
+    tr.tries=tr.tries||[];tr.tryB=tr.tryB||[];
+    if(opt.batch==null||tr.tryB[p]!==opt.batch){
+      tr.tryB[p]=opt.batch;
+      tr.tries[p]=(tr.tries[p]||0)+1;
+      if(tr.tries[p]>(tr.maxRetry||3)){
+        tr.events.push({type:'giveup',i:p});
+        tr.ptr=p+1;
+        return 'giveup';
+      }
+    }
+  }
+  return simK?'similar':'wrong';
+}
+function feed(tr,token,level,opt){
+  opt=opt||{};
   const L=LV[level]||LV.normal;
   const W=tr.words;const p=tr.ptr;
   if(p>=W.length)return 'done';
@@ -238,13 +261,16 @@ function feed(tr,token,level){
       return 'skip';
     }
   }
-  if(s0>=L.wrong){
-    if(tr.status[p]==='pending'){
-      tr.status[p]='wrong';
-      tr.events.push({type:'wrong',i:p,heard:t});
+  if(opt.alt){
+    const list=opt.alt(W,p);
+    if(list){
+      for(const a of list){
+        if(a.n.length>=2&&sim(a.n,W[p].n)<0.8&&sim(t,a.n)>=Math.max(L.ok,0.8))
+          return strike(tr,p,t,opt,a.k);
+      }
     }
-    return 'wrong';
   }
+  if(s0>=L.wrong)return strike(tr,p,t,opt,null);
   return 'noise';
 }
 function giveHint(tr){
@@ -261,16 +287,17 @@ function summarize(tr){
   const per={};
   tr.words.forEach(w=>{per[w.k]=per[w.k]||{wrong:0,skip:0,hint:0,words:0,clean:0};});
   tr.words.forEach((w,i)=>{per[w.k].words++;if(tr.status[i]==='ok')per[w.k].clean++;});
-  let wrong=0,skip=0,hint=0;
+  let wrong=0,skip=0,hint=0,mut=0,giveup=0;
   tr.events.forEach(e=>{
     const p=per[tr.words[e.i].k];
-    if(e.type==='wrong'){p.wrong++;wrong++;}
+    if(e.type==='wrong'){p.wrong++;wrong++;if(e.similar)mut++;}
+    else if(e.type==='giveup'){giveup++;}
     else if(e.type==='skip'){p.skip++;skip++;}
     else if(e.type==='hint'){p.hint++;hint++;}
   });
   const clean=tr.status.filter(s=>s==='ok').length;
   const reached=Math.min(tr.ptr,tr.words.length);
-  return {per,wrong,skip,hint,clean,reached,total:tr.words.length,
+  return {per,wrong,skip,hint,mut,giveup,clean,reached,total:tr.words.length,
     accuracy:reached?Math.round(100*clean/reached):0,done:tr.ptr>=tr.words.length};
 }
 /*ENGINE_END*/
@@ -338,7 +365,7 @@ ur:{
  no_sr:'یہ براؤزر آواز کی پہچان سپورٹ نہیں کرتا۔ کمپیوٹر یا اینڈرائیڈ پر Google Chrome استعمال کریں۔',
  file_warn:'یہ صفحہ فائل کی صورت میں کھلا ہے، اس لیے Chrome مائیکروفون کی اجازت نہیں دے گا۔ فولڈر میں Command Prompt کھول کر یہ چلائیں: python -m http.server 8000 اور پھر Chrome میں localhost:8000/hifz-sabaq.html کھولیں۔ یا اس فائل کو کسی HTTPS ہوسٹ (Netlify Drop) پر رکھیں۔',
  set_level:'سختی کا درجہ',lv_normal:'نارمل (نرمی)',lv_mid:'درمیانہ',lv_high:'سخت (ہائی)',set_correct:'غلطی پر بول کر تصحیح',correcting:'صحیح لفظ سن لیں',
- more:n=>`… ${n} آیات مزید`,timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
+ more:n=>`… ${n} آیات مزید`,set_src:'آڈیو کا ذریعہ',src_quran:'Quran.com (اصل وقت)',src_every:'EveryAyah',set_mut:'ملتی جلتی آیت پر فوراً روکیں',set_retry:'ایک لفظ پر دوبارہ کوششیں',similar_warn:'ملتی جلتی آیت! صحیح لفظ سنیں',gaveups:'آگے بڑھائے گئے',muts:'ملتی جلتی آیت',pill_gaveup:'آگے بڑھایا',timing_real:'اصل وقت',timing_est:'اندازہ',set_qari:'قاری نمبر (Quran.com)',prev_ay:'▲ پچھلی آیت',next_ay:'▼ اگلی آیت',cur_ay:'◉ موجودہ آیت',
  hidden_note:'متن چھپا ہوا ہے: درست پڑھنے پر لفظ ظاہر ہوگا۔',
  sum_title:'سبق کا خلاصہ',words:'پڑھے گئے الفاظ',clean:'بغیر غلطی',wrong:'غلط الفاظ',skipped:'چھوٹے الفاظ',
  hints:'اٹکنا (لقمہ)',acc:'درستگی',time:'وقت',min:'منٹ',
@@ -367,7 +394,7 @@ en:{
  no_sr:'This browser has no speech recognition. Use Google Chrome on a computer or Android.',
  file_warn:'This page was opened as a file, so Chrome will not grant microphone access. Open a Command Prompt in this folder, run: python -m http.server 8000 and then open localhost:8000/hifz-sabaq.html in Chrome. Or put the file on an HTTPS host such as Netlify Drop.',
  set_level:'Strictness',lv_normal:'Normal (gentle)',lv_mid:'Medium',lv_high:'High (strict)',set_correct:'Speak the correction',correcting:'Listen to the correct word',
- more:n=>`… ${n} more ayat`,timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
+ more:n=>`… ${n} more ayat`,set_src:'Audio source',src_quran:'Quran.com (real timing)',src_every:'EveryAyah',set_mut:'Stop at similar ayat',set_retry:'Retries per word',similar_warn:'Similar ayah! Listen to the correct word',gaveups:'Moved on',muts:'Similar-ayah slips',pill_gaveup:'moved on',timing_real:'real timing',timing_est:'estimated',set_qari:'Qari ID (Quran.com)',prev_ay:'▲ Previous ayah',next_ay:'▼ Next ayah',cur_ay:'◉ Current ayah',
  hidden_note:'Text is hidden: each word appears when you recite it correctly.',
  sum_title:'Lesson summary',words:'Words recited',clean:'Clean words',wrong:'Wrong words',skipped:'Skipped words',
  hints:'Stalls (hints)',acc:'Accuracy',time:'Time',min:'min',
@@ -388,7 +415,7 @@ const LS='hifz.v1';
 function loadStore(){try{return JSON.parse(localStorage.getItem(LS))||{};}catch(e){return {};}}
 const store=loadStore();
 store.students=store.students||{};store.cur=store.cur||'';
-store.settings=Object.assign({qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
+store.settings=Object.assign({src:'quran',mut:true,retries:3,qari:7,level:'normal',correct:true,hint:5,hidden:false,speed:1,repeat:1,audio:'https://everyayah.com/data/Alafasy_128kbps/',lang:'ur',rec:'ar-SA'},store.settings||{});
 function save(){try{localStorage.setItem(LS,JSON.stringify(store));}catch(e){}}
 function me(){const n=store.cur||'Guest';return store.students[n]=store.students[n]||{sessions:[],weak:{}};}
 const $=id=>document.getElementById(id);
@@ -580,7 +607,7 @@ let chipState='ready',chipMsg='';
 function setChip(s,msg){chipState=s;chipMsg=msg||'';renderChip();}
 function renderChip(){
   const c=$('chip');
-  const map={ready:['',t('ready')],listen:['live',t('listening')],hint:['hint',t('hint')],done:['',t('finished')],stopped:['',t('stopped')],err:['err',chipMsg],play:['hint',chipMsg||t('playing')],corr:['err',t('correcting')]};
+  const map={ready:['',t('ready')],listen:['live',t('listening')],hint:['hint',t('hint')],done:['',t('finished')],stopped:['',t('stopped')],err:['err',chipMsg],play:['hint',chipMsg||t('playing')],corr:['err',chipMsg||t('correcting')]};
   const [cls,txt]=map[chipState]||['',''];
   c.className='chip '+cls;c.textContent=txt;
 }
@@ -597,6 +624,8 @@ function startSession(keys,label){
   const words=buildWords(keys);
   S={on:true,muted:false,recEnded:false,keys,label:label||labelFor(keys),tr:makeTracker(words),t0:Date.now(),timer:null,rec:null,finalCount:0,lastPtr:0};
   view=S.tr;
+  S.tr.maxRetry=Math.max(1,+store.settings.retries||3);
+  if(store.settings.mut&&!ALT)buildAlt();
   $('summary').hidden=true;
   $('reader').classList.toggle('live-hide',!!store.settings.hidden);
   setReader(words,S.tr.status);paint(S.tr);
@@ -617,16 +646,18 @@ function startRec(){
       (r.isFinal?finals:interim).push(...toks);
     }
     if(S.muted){S.finalCount=finals.length;return;}
-    const lvl=store.settings.level;let lastRes='',nw=0;
-    finals.slice(S.finalCount).forEach(tok=>{lastRes=feed(S.tr,tok,lvl)||lastRes;});
+    const lvl=store.settings.level;let lastRes='';
+    S.batch=(S.batch||0)+1;
+    const opt={alt:store.settings.mut?altFor:null,batch:S.batch};
+    finals.slice(S.finalCount).forEach(tok=>{const r=feed(S.tr,tok,lvl,opt);if(r!=='noise'&&r!=='done')lastRes=r;});
     S.finalCount=finals.length;
     const pv={words:S.tr.words,ptr:S.tr.ptr,status:S.tr.status.slice(),events:S.tr.events.slice(),hints:S.tr.hints};
-    interim.forEach(tok=>feed(pv,tok,lvl));
+    interim.forEach(tok=>feed(pv,tok,lvl,{preview:true,alt:store.settings.mut?altFor:null}));
     pv.status.forEach((st,i)=>{if((st==='wrong'||st==='skipped')&&S.tr.status[i]!==st)pv.status[i]=S.tr.status[i];});
     view=pv;paint(pv);
     if(pv.ptr>S.lastPtr){S.lastPtr=pv.ptr;setChip('listen');armTimer();}
     if(S.tr.ptr>=S.tr.words.length){finishSession(true);return;}
-    if(lastRes==='wrong'&&store.settings.correct)speakCorrection(S.tr.ptr);
+    if((lastRes==='wrong'||lastRes==='similar')&&store.settings.correct)speakCorrection(S.tr.ptr,lastRes==='similar');
   };
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){setChip('err',t('mic_denied'));S.stopRestart=true;}
@@ -663,7 +694,7 @@ function finishSession(auto){
   const sm=summarize(S.tr);
   const secs=Math.round((Date.now()-S.t0)/1000);
   const rec={id:Date.now(),date:new Date().toISOString(),day:new Date().toLocaleDateString('en-CA'),label:S.label,keys:S.keys,
-    words:sm.reached,total:sm.total,clean:sm.clean,wrong:sm.wrong,skip:sm.skip,hints:sm.hint,accuracy:sm.accuracy,secs,done:sm.done,per:sm.per,note:''};
+    words:sm.reached,total:sm.total,clean:sm.clean,wrong:sm.wrong,skip:sm.skip,hints:sm.hint,mut:sm.mut,giveup:sm.giveup,accuracy:sm.accuracy,secs,done:sm.done,per:sm.per,note:''};
   if(sm.reached>0){
     const st=me();st.sessions.push(rec);
     Object.keys(sm.per).forEach(k=>{
@@ -678,6 +709,27 @@ function finishSession(auto){
 }
 
 
+/* ---------- Similar ayat (mutashabihat) index ----------
+   Maps three consecutive words inside an ayah to the words that follow them anywhere in the Quran. */
+let ALT=null;
+function buildAlt(){
+  const m=new Map();
+  surahNums().forEach(s=>DATA[s].ayat.forEach((ay,ai)=>{
+    const ws=ay.split(/\s+/).map(norm).filter(Boolean);
+    for(let i=3;i<ws.length;i++){
+      const key=ws[i-3]+' '+ws[i-2]+' '+ws[i-1];
+      let arr=m.get(key);if(!arr){arr=[];m.set(key,arr);}
+      if(!arr.some(x=>x.n===ws[i]))arr.push({n:ws[i],k:s+':'+(ai+1)});
+    }
+  }));
+  ALT=m;
+}
+function altFor(words,p){
+  if(!ALT||p<3||words[p-3].k!==words[p].k)return null;
+  const list=ALT.get(words[p-3].n+' '+words[p-2].n+' '+words[p-1].n);
+  return list&&list.length>1?list:null;
+}
+
 /* ---------- Spoken correction ---------- */
 const cau=new Audio();let ttsVoice=null;
 function pickVoice(){
@@ -690,12 +742,12 @@ function endCorrection(){
   if(S.recEnded){S.recEnded=false;S.finalCount=0;try{S.rec.start();}catch(e){}}
   setChip('listen');armTimer();
 }
-function speakCorrection(i){
+function speakCorrection(i,similar){
   if(!S||!S.on||S.muted)return;
   const w=S.tr.words[i];if(!w)return;
   S.muted=true;S.recEnded=false;clearTimeout(S.timer);drain(0);
   try{S.rec.stop();}catch(e){}
-  setChip('corr');
+  setChip('corr',similar?t('similar_warn'):'');
   let done=false;const fin=()=>{if(done)return;done=true;setTimeout(endCorrection,350);};
   const tts=()=>{
     try{
@@ -718,10 +770,10 @@ function speakCorrection(i){
 function renderSummary(tr,sm,secs){
   const el=$('summary');
   const rows=Object.keys(sm.per).filter(k=>sm.per[k].wrong+sm.per[k].skip+sm.per[k].hint>0);
-  const pills=tr.events.map(e=>{
+  const pills=tr.events.filter(e=>!(e.type==='wrong'&&tr.events.some(g=>g.type==='giveup'&&g.i===e.i))).map(e=>{
     const w=tr.words[e.i];
     const cls=e.type==='hint'?'hint':e.type;
-    const extra=e.type==='wrong'?`<small>${esc(t('heard'))}: ${esc(e.heard)}</small>`:`<small>${esc(ayLabel(w.k))}</small>`;
+    const extra=e.type==='wrong'?`<small>${esc(t('heard'))}: ${esc(e.heard)}${e.similar?' ← '+esc(ayLabel(e.similar)):''}</small>`:e.type==='giveup'?`<small>${esc(t('pill_gaveup'))}</small>`:`<small>${esc(ayLabel(w.k))}</small>`;
     return `<span class="pill ${cls}">${esc(w.w)}${extra}</span>`;
   }).join('');
   const weakKeys=rows;
@@ -733,6 +785,8 @@ function renderSummary(tr,sm,secs){
     <div class="tile bad"><b>${sm.wrong}</b><span>${t('wrong')}</span></div>
     <div class="tile bad"><b>${sm.skip}</b><span>${t('skipped')}</span></div>
     <div class="tile hint"><b>${sm.hint}</b><span>${t('hints')}</span></div>
+    <div class="tile bad"><b>${sm.mut}</b><span>${t('muts')}</span></div>
+    <div class="tile bad"><b>${sm.giveup}</b><span>${t('gaveups')}</span></div>
     <div class="tile"><b>${sm.accuracy}%</b><span>${t('acc')}</span></div>
     <div class="tile"><b>${Math.max(1,Math.round(secs/60))}</b><span>${t('time')} (${t('min')})</span></div>
    </div>
@@ -841,7 +895,7 @@ async function nextAudio(){
   const tok=playQ;
   const k=playQ.q[playQ.i++],[s,a]=k.split(':').map(Number);
   const ai=ayOfKey(k);
-  const tm=await getTiming(s);
+  const tm=store.settings.src==='every'?null:await getTiming(s);
   if(playQ!==tok)return;
   const info=tm&&tm.by[k]&&tm.by[k].to>tm.by[k].from?tm.by[k]:null;
   const rate=+store.settings.speed||1;
@@ -986,7 +1040,7 @@ document.addEventListener('change',e=>{
   else if(el.dataset&&el.dataset.note){const st=store.students[tStudent];const s=st.sessions.find(x=>String(x.id)===el.dataset.note);if(s){s.note=el.value;save();}}
 });
 $('stuName').addEventListener('change',e=>{store.cur=e.target.value.trim();save();renderStudents();renderCurrentTab();});
-[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sQari','qari',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
+[['sLevel','level',String],['sCorrect','correct',null],['sHint','hint',Number],['sHidden','hidden',null],['sSpeed','speed',Number],['sRepeat','repeat',Number],['sSrc','src',String],['sMut','mut',null],['sRetry','retries',Number],['sQari','qari',Number],['sAudio','audio',String],['sLang','rec',String]].forEach(([id,key,conv])=>{
   const el=$(id);
   if(el.type==='checkbox')el.checked=!!store.settings[key];else el.value=store.settings[key];
   el.addEventListener('change',()=>{
